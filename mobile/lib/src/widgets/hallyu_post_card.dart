@@ -13,6 +13,7 @@ import 'story_canvas.dart';
 class HallyuPostCard extends StatelessWidget {
   const HallyuPostCard({
     super.key,
+    this.cleanFeed = false,
     required this.post,
     required this.liked,
     required this.saved,
@@ -38,6 +39,7 @@ class HallyuPostCard extends StatelessWidget {
     this.bottomPadding = 26,
   });
 
+  final bool cleanFeed;
   final HubPost post;
   final bool liked;
   final bool saved;
@@ -168,7 +170,7 @@ class HallyuPostCard extends StatelessWidget {
               )
             else
               ClipRRect(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(cleanFeed ? 0 : 6),
                 child: _HallyuPostMediaStage(
                   post: post,
                   child: Stack(
@@ -179,7 +181,7 @@ class HallyuPostCard extends StatelessWidget {
                         post: post,
                         muted: videosMuted,
                       ),
-                      const _HallyuPostMediaShade(),
+                      if (!cleanFeed) const _HallyuPostMediaShade(),
                       if (post.hasVideoMedia && onToggleVideoSound != null)
                         Positioned(
                           right: 12,
