@@ -59,6 +59,8 @@ class HomeScreen extends StatefulWidget {
     this.storeProfileService = const LocalStoreProfileService(),
     this.user,
     this.resetSignal = 0,
+    this.onOpenFancams,
+    this.onOpenDrops,
   });
 
   final LocalStoryService storyService;
@@ -74,6 +76,8 @@ class HomeScreen extends StatefulWidget {
   final StoreProfileService storeProfileService;
   final AuthUser? user;
   final int resetSignal;
+  final VoidCallback? onOpenFancams;
+  final VoidCallback? onOpenDrops;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -81,6 +85,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   final _scrollController = ScrollController();
+  String? _feedTag;
   final Set<String> _likedPosts = {};
   final Set<String> _savedPosts = {};
   final Set<String> _updatingLikes = {};
@@ -165,6 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
       _scrollController.jumpTo(0);
+      if (_feedTag != null) setState(() => _feedTag = null);
     });
   }
 
@@ -1396,119 +1402,211 @@ class _HomeScreenState extends State<HomeScreen> {
     final activeReminder = widget.followService.usesRealProfiles
         ? null
         : _activeHomeReminder;
-    final feedPosts = _visibleFeedPosts;
-    return Stack(
+    final allPosts = _visibleFeedPosts;
+    final feedPosts = _feedTag == null
+        ? allPosts
+        : allPosts
+              .where(
+                (post) => post.tags.any(
+                  (tag) => tag.toLowerCase() == _feedTag!.toLowerCase(),
+                ),
+              )
+              .toList();
+    final topics = <String, List<HubPost>>{};
+    for (final post in allPosts) {
+      for (final tag in post.tags.map((tag) => tag.toLowerCase()).toSet()) {
+        if (tag.startsWith('#') && tag.length > 1 && tag != '#hallyuhub') {
+          (topics[tag] ??= []).add(post);
+        }
+      }
+    }
+    final rankedTopics = topics.entries.toList()
+      ..sort((a, b) {
+        final countOrder = b.value.length.compareTo(a.value.length);
+        return countOrder == 0 ? a.key.compareTo(b.key) : countOrder;
+      });
+
+    void selectTopic(String? tag) {
+      setState(() => _feedTag = tag);
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    }
+
+    final suggestions = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: _SuggestedProfilesRail(
+        profiles: _suggestedProfiles,
+        followedProfiles: _followedSuggestions,
+        realMode: widget.followService.usesRealProfiles,
+        onOpen: _openSuggestion,
+        onFollow: _toggleSuggestionFollow,
+        onViewAll: _openDiscoverPeople,
+      ),
+    );
+    final trends = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _NeonAtmosphere(),
-        ListView(
-          key: const ValueKey('home-feed-scroll'),
-          controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(0, 2, 0, 18),
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: _StoriesRail(
-                ownStories: _ownStories,
-                ownAvatarAsset:
-                    (widget.user ?? _fallbackPostAuthor).avatarAsset,
-                followingStories: _orderedFollowingStories,
-                viewedStoryIds: _viewedStoryIds,
-                onCreate: _openCreateContentSheet,
-                onOpenOwn: _openOwnStories,
-                onOpen: _openStory,
-                onSeeAll: _orderedFollowingStories.isEmpty
-                    ? null
-                    : () => _openStory(_orderedFollowingStories.first),
-              ),
-            ),
-            if (activeReminder != null) ...[
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: _HomeReminderCard(
-                  reminder: activeReminder,
-                  onTap: () => _openHomeFeature(
-                    activeReminder.label,
-                    activeReminder.title,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: _SuggestedProfilesRail(
-                profiles: _suggestedProfiles,
-                followedProfiles: _followedSuggestions,
-                realMode: widget.followService.usesRealProfiles,
-                onOpen: _openSuggestion,
-                onFollow: _toggleSuggestionFollow,
-                onViewAll: _openDiscoverPeople,
-              ),
-            ),
-            if (widget.followService.usesRealProfiles &&
-                _followedSuggestions.isEmpty) ...[
-              const SizedBox(height: 10),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14),
-                child: _EmptyInlinePanel(
-                  key: ValueKey('home-real-feed-empty'),
-                  text: 'Seguí fans para ver sus publicaciones en tu inicio.',
-                ),
-              ),
-            ],
-            const SizedBox(height: 20),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 14),
-              child: _HomeSectionHeader(title: 'Para ti'),
-            ),
-            const SizedBox(height: 8),
-            ...feedPosts.map(
-              (post) => Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 720),
-                  child: _PostCard(
-                    post: post,
-                    liked: _likedPosts.contains(post.id),
-                    saved: _savedPosts.contains(post.id),
-                    shared: _sharedPosts.contains(post.id),
-                    likesLabel: _countWithDelta(
-                      post.likes,
-                      (_likedPosts.contains(post.id) ? 1 : 0) -
-                          (post.likedByCurrentUser ? 1 : 0),
-                    ),
-                    commentsLabel: _countWithDelta(
-                      post.comments,
-                      _commentAdditions[post.id] ?? 0,
-                    ),
-                    sharesLabel: _countWithDelta(
-                      post.shares,
-                      _sharedPosts.contains(post.id) ? 1 : 0,
-                    ),
-                    savesLabel: _countWithDelta(
-                      post.saves,
-                      (_savedPosts.contains(post.id) ? 1 : 0) -
-                          (post.savedByCurrentUser ? 1 : 0),
-                    ),
-                    onLike: () => _toggleLike(post),
-                    onComment: () => _openComments(post),
-                    onShare: () => _openShare(post),
-                    onSave: () => _toggleSave(post),
-                    onOpenProfile: () => _openProfile(post),
-                    onOpenTaggedPerson: _openTaggedUsername,
-                    onOpenTaggedEntity: _openKpopEntity,
-                    onMore: () => _openMoreActions(post),
-                    videosMuted: _videosMuted,
-                    onToggleVideoSound: _toggleVideoSound,
-                  ),
-                ),
-              ),
-            ),
-            if (_feedLoading || _feedHasMore) const _FeedLoader(),
-          ],
-        ),
+        const _HomeSectionHeader(title: 'Tendencias'),
+        if (rankedTopics.isEmpty)
+          const _EmptyInlinePanel(text: 'Todavía no hay temas en tendencia.'),
+        for (final topic in rankedTopics.take(2))
+          _HomeTopicRow(
+            tag: topic.key,
+            post: topic.value.first,
+            onTap: () => selectTopic(topic.key),
+          ),
       ],
+    );
+    return Material(
+      color: const Color(0xFF14151A),
+      child: ListView(
+        key: const ValueKey('home-feed-scroll'),
+        controller: _scrollController,
+        padding: const EdgeInsets.only(bottom: 18),
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _HomeShortcut(label: 'Fancams', onTap: widget.onOpenFancams),
+              _HomeShortcut(label: 'Drops', onTap: widget.onOpenDrops),
+              _HomeShortcut(
+                label: 'Outfits',
+                onTap: () => selectTopic('#Outfit'),
+              ),
+              _HomeShortcut(
+                label: 'Top K-pop',
+                onTap: () => showModalBottomSheet<void>(
+                  context: context,
+                  backgroundColor: const Color(0xFF14151A),
+                  builder: (sheetContext) => SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const _HomeSectionHeader(title: 'Top K-pop'),
+                          if (rankedTopics.isEmpty)
+                            const _EmptyInlinePanel(
+                              text: 'Todavía no hay temas en tendencia.',
+                            ),
+                          for (final topic in rankedTopics.take(5))
+                            _HomeTopicRow(
+                              tag: topic.key,
+                              post: topic.value.first,
+                              onTap: () {
+                                Navigator.of(sheetContext).pop();
+                                selectTopic(topic.key);
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Divider(height: 1, color: Colors.white12),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Text('Historias', style: TextStyle(color: Colors.white70)),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 0, 0),
+            child: _StoriesRail(
+              ownStories: _ownStories,
+              ownAvatarAsset: (widget.user ?? _fallbackPostAuthor).avatarAsset,
+              followingStories: _orderedFollowingStories,
+              viewedStoryIds: _viewedStoryIds,
+              onCreate: _openCreateContentSheet,
+              onAdd: _openStoryCreator,
+              onOpenOwn: _openOwnStories,
+              onOpen: _openStory,
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: _HomeSectionHeader(
+              title: _feedTag ?? 'Para ti',
+              actionLabel: _feedTag == null ? null : 'Volver a Para ti',
+              onAction: _feedTag == null ? null : () => selectTopic(null),
+            ),
+          ),
+          if (feedPosts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: _EmptyInlinePanel(
+                key: const ValueKey('home-real-feed-empty'),
+                text: _feedTag == null
+                    ? 'Seguí fans para ver sus publicaciones en tu inicio.'
+                    : 'Todavía no hay publicaciones de este tema.',
+              ),
+            ),
+          if (feedPosts.isEmpty && _feedTag == null) suggestions,
+          for (final (index, post) in feedPosts.indexed) ...[
+            Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: _PostCard(
+                  post: post,
+                  liked: _likedPosts.contains(post.id),
+                  saved: _savedPosts.contains(post.id),
+                  shared: _sharedPosts.contains(post.id),
+                  likesLabel: _countWithDelta(
+                    post.likes,
+                    (_likedPosts.contains(post.id) ? 1 : 0) -
+                        (post.likedByCurrentUser ? 1 : 0),
+                  ),
+                  commentsLabel: _countWithDelta(
+                    post.comments,
+                    _commentAdditions[post.id] ?? 0,
+                  ),
+                  sharesLabel: _countWithDelta(
+                    post.shares,
+                    _sharedPosts.contains(post.id) ? 1 : 0,
+                  ),
+                  savesLabel: _countWithDelta(
+                    post.saves,
+                    (_savedPosts.contains(post.id) ? 1 : 0) -
+                        (post.savedByCurrentUser ? 1 : 0),
+                  ),
+                  onLike: () => _toggleLike(post),
+                  onComment: () => _openComments(post),
+                  onShare: () => _openShare(post),
+                  onSave: () => _toggleSave(post),
+                  onOpenProfile: () => _openProfile(post),
+                  onOpenTaggedPerson: _openTaggedUsername,
+                  onOpenTaggedEntity: _openKpopEntity,
+                  onMore: () => _openMoreActions(post),
+                  videosMuted: _videosMuted,
+                  onToggleVideoSound: _toggleVideoSound,
+                ),
+              ),
+            ),
+            if (index == 0 && _feedTag == null) ...[
+              if (rankedTopics.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: trends,
+                ),
+              suggestions,
+            ],
+          ],
+          if (activeReminder != null && _feedTag == null)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: _HomeReminderCard(
+                reminder: activeReminder,
+                onTap: () => _openHomeFeature(
+                  activeReminder.label,
+                  activeReminder.title,
+                ),
+              ),
+            ),
+          if (_feedLoading) const _FeedLoader(),
+        ],
+      ),
     );
   }
 }
@@ -1594,29 +1692,82 @@ class _HomeCreateContentSheet extends StatelessWidget {
   }
 }
 
-class _NeonAtmosphere extends StatelessWidget {
-  const _NeonAtmosphere();
+const _homeAccent = Color(0xFFC397FF);
+
+class _HomeShortcut extends StatelessWidget {
+  const _HomeShortcut({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: SizedBox.expand(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                const Color(0xFF03050B).withValues(alpha: 0.96),
-                const Color(0xFF050710).withValues(alpha: 0.94),
-                AppTheme.violet.withValues(alpha: 0.035),
-                const Color(0xFF020309).withValues(alpha: 0.98),
-              ],
-              stops: const [0, 0.35, 0.7, 1],
-            ),
-          ),
+    return Expanded(
+      child: TextButton(
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 8),
         ),
+        child: Text(label, textAlign: TextAlign.center),
       ),
+    );
+  }
+}
+
+class _HomeTopicRow extends StatelessWidget {
+  const _HomeTopicRow({
+    required this.tag,
+    required this.post,
+    required this.onTap,
+  });
+
+  final String tag;
+  final HubPost post;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final image = post.effectiveMediaItems
+        .where((item) => !item.isVideo)
+        .firstOrNull;
+    const placeholder = ColoredBox(
+      color: Color(0xFF24242D),
+      child: Icon(Icons.tag, color: _homeAccent),
+    );
+    Widget? thumbnail;
+    if (image != null) {
+      final bytes = image.imageBytes;
+      final source = image.mediaPath.isNotEmpty
+          ? image.mediaPath
+          : image.imageAsset;
+      if (bytes != null) {
+        thumbnail = Image.memory(
+          bytes,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => placeholder,
+        );
+      } else if (source.startsWith('https://') ||
+          source.startsWith('http://')) {
+        thumbnail = Image.network(
+          source,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => placeholder,
+        );
+      } else if (source.startsWith('assets/')) {
+        thumbnail = Image.asset(
+          source,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => placeholder,
+        );
+      }
+    }
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: SizedBox(width: 72, height: 42, child: thumbnail ?? placeholder),
+      title: Text(tag, style: const TextStyle(color: Colors.white)),
+      trailing: const Icon(Icons.chevron_right, color: Colors.white60),
+      onTap: onTap,
     );
   }
 }
@@ -1651,7 +1802,7 @@ class _HomeSectionHeader extends StatelessWidget {
             key: ValueKey('home-section-action-$title'),
             onPressed: onAction,
             style: TextButton.styleFrom(
-              foregroundColor: AppTheme.cyan,
+              foregroundColor: _homeAccent,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
               minimumSize: const Size(44, 44),
               tapTargetSize: MaterialTapTargetSize.padded,
@@ -1775,9 +1926,9 @@ class _StoriesRail extends StatelessWidget {
     required this.followingStories,
     required this.viewedStoryIds,
     required this.onCreate,
+    required this.onAdd,
     required this.onOpenOwn,
     required this.onOpen,
-    required this.onSeeAll,
   });
 
   final List<Story> ownStories;
@@ -1785,9 +1936,9 @@ class _StoriesRail extends StatelessWidget {
   final List<Story> followingStories;
   final Set<String> viewedStoryIds;
   final VoidCallback onCreate;
+  final VoidCallback onAdd;
   final VoidCallback onOpenOwn;
   final ValueChanged<Story> onOpen;
-  final VoidCallback? onSeeAll;
 
   @override
   Widget build(BuildContext context) {
@@ -1796,293 +1947,137 @@ class _StoriesRail extends StatelessWidget {
       groups.putIfAbsent(story.authorId, () => []).add(story);
     }
     final storyGroups = groups.values.toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Text(
-              'Historias',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-              ),
+    return SizedBox(
+      height: 90,
+      child: ListView.separated(
+        key: const ValueKey('home-stories-carousel'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.only(right: 16),
+        itemCount: storyGroups.length + 1,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            final hasStory = ownStories.isNotEmpty;
+            return _StoryTile(
+              key: const ValueKey('story-create'),
+              label: 'Mi historia',
+              avatar: ownStories.firstOrNull?.avatarAsset ?? ownAvatarAsset,
+              ringColor: !hasStory
+                  ? Colors.transparent
+                  : ownStories.every(
+                      (story) => viewedStoryIds.contains(story.id),
+                    )
+                  ? Colors.white38
+                  : _homeAccent,
+              onTap: hasStory ? onOpenOwn : onCreate,
+              onAdd: onAdd,
+            );
+          }
+          final group = storyGroups[index - 1];
+          final story = group.first;
+          final viewed = group.every(
+            (story) => viewedStoryIds.contains(story.id),
+          );
+          return _StoryTile(
+            key: ValueKey('story-${story.id}'),
+            ringKey: ValueKey(
+              'story-ring-${story.authorId}-${viewed ? 'viewed' : 'unviewed'}',
             ),
-            const Spacer(),
-            if (storyGroups.isNotEmpty && onSeeAll != null)
-              TextButton(
-                onPressed: onSeeAll,
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white.withValues(alpha: 0.62),
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: const Text(
-                  'Ver todas',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                ),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        SizedBox(
-          height: 104,
-          child: ListView.separated(
-            key: const ValueKey('home-stories-carousel'),
-            scrollDirection: Axis.horizontal,
-            itemCount: storyGroups.length + 1,
-            separatorBuilder: (context, index) => const SizedBox(width: 12),
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return _OwnStoryCard(
-                  stories: ownStories,
-                  avatarAsset:
-                      ownStories.firstOrNull?.avatarAsset ?? ownAvatarAsset,
-                  viewed:
-                      ownStories.isNotEmpty &&
-                      ownStories.every(
-                        (story) => viewedStoryIds.contains(story.id),
-                      ),
-                  onTap: ownStories.isEmpty ? onCreate : onOpenOwn,
-                  onCreate: onCreate,
-                );
-              }
-              final group = storyGroups[index - 1];
-              final story = group.first;
-              return _StoryCard(
-                story: story,
-                viewed: group.every(
-                  (story) => viewedStoryIds.contains(story.id),
-                ),
-                onTap: () => onOpen(story),
-              );
-            },
-          ),
-        ),
-        if (storyGroups.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              'Seguí a otros fans para ver sus historias.',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.54),
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _OwnStoryCard extends StatelessWidget {
-  const _OwnStoryCard({
-    required this.stories,
-    required this.avatarAsset,
-    required this.viewed,
-    required this.onTap,
-    required this.onCreate,
-  });
-
-  final List<Story> stories;
-  final String avatarAsset;
-  final bool viewed;
-  final VoidCallback onTap;
-  final VoidCallback onCreate;
-
-  @override
-  Widget build(BuildContext context) {
-    final latestStory = stories.firstOrNull;
-    return InkWell(
-      key: const ValueKey('story-create'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        width: 74,
-        child: Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 64,
-                  height: 64,
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: latestStory == null || viewed
-                        ? null
-                        : const SweepGradient(
-                            colors: [
-                              AppTheme.rose,
-                              AppTheme.cyan,
-                              AppTheme.amber,
-                              AppTheme.violet,
-                              AppTheme.rose,
-                            ],
-                          ),
-                    border: viewed
-                        ? Border.all(
-                            color: Colors.white.withValues(alpha: 0.28),
-                            width: 2,
-                          )
-                        : null,
-                    boxShadow: viewed
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: AppTheme.rose.withValues(alpha: 0.28),
-                              blurRadius: 22,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                  ),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      color: AppTheme.nightSoft,
-                      shape: BoxShape.circle,
-                    ),
-                    child: ClipOval(
-                      child: latestStory == null
-                          ? const Icon(Icons.add, color: Colors.white, size: 28)
-                          : HubAvatar(asset: avatarAsset, size: 58),
-                    ),
-                  ),
-                ),
-                if (latestStory != null)
-                  Positioned(
-                    right: -2,
-                    bottom: -2,
-                    child: InkWell(
-                      key: const ValueKey('story-create-more'),
-                      onTap: onCreate,
-                      borderRadius: BorderRadius.circular(99),
-                      child: Container(
-                        width: 23,
-                        height: 23,
-                        decoration: BoxDecoration(
-                          color: AppTheme.rose,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppTheme.night, width: 2),
-                        ),
-                        child: const Icon(
-                          Icons.add,
-                          color: Colors.white,
-                          size: 15,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 7),
-            const Text(
-              'Mi historia',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            Text(
-              latestStory == null
-                  ? 'Crear'
-                  : stories.length == 1
-                  ? storyRelativeTime(latestStory)
-                  : '${stories.length} historias',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.48),
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
+            label: story.name,
+            avatar: story.avatarAsset,
+            ringColor: viewed ? Colors.white38 : _homeAccent,
+            onTap: () => onOpen(story),
+          );
+        },
       ),
     );
   }
 }
 
-class _StoryCard extends StatelessWidget {
-  const _StoryCard({
-    required this.story,
-    required this.viewed,
+class _StoryTile extends StatelessWidget {
+  const _StoryTile({
+    super.key,
+    this.ringKey,
+    required this.label,
+    required this.avatar,
+    required this.ringColor,
     required this.onTap,
+    this.onAdd,
   });
 
-  final Story story;
-  final bool viewed;
+  final Key? ringKey;
+  final String label;
+  final String avatar;
+  final Color ringColor;
   final VoidCallback onTap;
+  final VoidCallback? onAdd;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: ValueKey('story-${story.id}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        width: 74,
-        child: Column(
-          children: [
-            Container(
-              key: ValueKey(
-                'story-ring-${story.authorId}-${viewed ? 'viewed' : 'unviewed'}',
-              ),
-              width: 68,
-              height: 68,
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: viewed
-                    ? null
-                    : const SweepGradient(
-                        colors: [
-                          AppTheme.rose,
-                          AppTheme.amber,
-                          AppTheme.cyan,
-                          AppTheme.violet,
-                          AppTheme.rose,
+    return SizedBox(
+      width: 74,
+      child: Stack(
+        children: [
+          Semantics(
+            button: true,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(12),
+              child: Column(
+                children: [
+                  Center(
+                    child: Container(
+                      key: ringKey,
+                      width: 60,
+                      height: 60,
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: ringColor, width: 2),
+                      ),
+                      child: HubAvatar(
+                        asset: avatar,
+                        size: 50,
+                        fallbackLabel: label,
+                        fallbackColors: const [
+                          Color(0xFF343043),
+                          Color(0xFF343043),
                         ],
                       ),
-                border: viewed
-                    ? Border.all(
-                        color: Colors.white.withValues(alpha: 0.28),
-                        width: 2,
-                      )
-                    : null,
-              ),
-              child: HubAvatar(asset: story.avatarAsset, size: 62),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              story.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                ],
               ),
             ),
-            Text(
-              story.fandom,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.5),
-                fontSize: 10,
-                fontWeight: FontWeight.w800,
+          ),
+          if (onAdd != null)
+            Positioned(
+              top: 30,
+              right: 0,
+              child: IconButton(
+                key: const ValueKey('story-create-more'),
+                tooltip: 'Agregar historia',
+                onPressed: onAdd,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
+                padding: EdgeInsets.zero,
+                icon: const CircleAvatar(
+                  radius: 10,
+                  backgroundColor: _homeAccent,
+                  child: Icon(Icons.add, size: 16, color: Color(0xFF14151A)),
+                ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -2107,57 +2102,61 @@ class _SuggestedProfilesRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final visibleProfiles = profiles.isEmpty && !realMode
-        ? _rankedSuggestedProfiles
-        : profiles
-              .where((profile) => !followedProfiles.contains(profile.id))
-              .toList(growable: false);
+    final visibleProfiles =
+        (profiles.isEmpty && !realMode ? _rankedSuggestedProfiles : profiles)
+            .where((profile) => !followedProfiles.contains(profile.id))
+            .take(3);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      key: const ValueKey('home-suggested-profiles'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const Divider(height: 1, color: Colors.white12),
         _HomeSectionHeader(
           title: 'Fans para descubrir',
           actionLabel: 'Ver todos',
           onAction: onViewAll,
         ),
-        const SizedBox(height: 2),
-        Text(
-          'Conecta con más fans y descubre nuevas historias.',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.58),
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
         if (visibleProfiles.isEmpty)
           const _EmptyInlinePanel(
             key: ValueKey('home-real-profiles-empty'),
-            text:
-                'Todavía no hay fans para sugerir. Invitá a tus amigos a HallyuHub.',
-          )
-        else
-          SizedBox(
-            height: 150,
-            child: ListView.separated(
-              key: const ValueKey('home-suggested-profiles'),
-              scrollDirection: Axis.horizontal,
-              itemCount: visibleProfiles.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final profile = visibleProfiles[index];
-                return _SuggestedProfileCard(
-                  profile: profile,
-                  reason: _suggestionReason(profile),
-                  following: followedProfiles.contains(profile.id),
-                  onOpen: () => onOpen(profile),
-                  onFollow: () => onFollow(profile),
-                );
-              },
+            text: 'Por ahora no hay más fans para sugerir.',
+          ),
+        for (final profile in visibleProfiles) ...[
+          ListTile(
+            key: ValueKey('suggested-profile-${profile.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: HubAvatar(
+              asset: profile.avatarAsset,
+              size: 42,
+              fallbackLabel: profile.name,
+              fallbackColors: const [Color(0xFF343043), Color(0xFF343043)],
+            ),
+            title: Text(
+              profile.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            subtitle: Text(
+              profile.username,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white60),
+            ),
+            onTap: () => onOpen(profile),
+            trailing: TextButton(
+              key: ValueKey('follow-suggested-${profile.id}'),
+              onPressed: () => onFollow(profile),
+              style: TextButton.styleFrom(foregroundColor: _homeAccent),
+              child: const Text('Seguir'),
             ),
           ),
+          const Divider(height: 1, color: Colors.white12),
+        ],
+        const SizedBox(height: 16),
       ],
     );
   }
@@ -2190,177 +2189,6 @@ class _EmptyInlinePanel extends StatelessWidget {
   }
 }
 
-class _SuggestedProfileCard extends StatelessWidget {
-  const _SuggestedProfileCard({
-    required this.profile,
-    required this.reason,
-    required this.following,
-    required this.onOpen,
-    required this.onFollow,
-  });
-
-  final CommunityProfile profile;
-  final String reason;
-  final bool following;
-  final VoidCallback onOpen;
-  final VoidCallback onFollow;
-
-  @override
-  Widget build(BuildContext context) {
-    final username = profile.username.trim();
-    final visibleUsername = username.isEmpty
-        ? reason
-        : username.startsWith('@')
-        ? username
-        : '@$username';
-
-    final avatarColors = profile.colors.length >= 2
-        ? profile.colors
-        : const [AppTheme.rose, AppTheme.violet, AppTheme.cyan];
-
-    return SizedBox(
-      width: 270,
-      height: 148,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('home-suggestion-open-${profile.id}'),
-          onTap: onOpen,
-          borderRadius: BorderRadius.circular(22),
-          child: Ink(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppTheme.panelRaised.withValues(alpha: 0.84),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: AppTheme.violet.withValues(alpha: 0.34),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.violet.withValues(alpha: 0.08),
-                  blurRadius: 14,
-                  spreadRadius: 0,
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  padding: const EdgeInsets.all(2),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [
-                        avatarColors.first,
-                        AppTheme.violet,
-                        avatarColors.last,
-                      ],
-                    ),
-                  ),
-                  child: HubAvatar(
-                    asset: profile.avatarAsset,
-                    size: 64,
-                    isLive: profile.online,
-                    fallbackLabel: profile.name,
-                    fallbackColors: [
-                      avatarColors.first.withValues(alpha: 0.88),
-                      AppTheme.violet,
-                      avatarColors.last.withValues(alpha: 0.9),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            profile.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            visibleUsername,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.56),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          if (username.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              reason,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.42),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      SizedBox(
-                        height: 40,
-                        child: OutlinedButton(
-                          key: ValueKey('home-suggestion-follow-${profile.id}'),
-                          onPressed: onFollow,
-                          style: OutlinedButton.styleFrom(
-                            backgroundColor: following
-                                ? AppTheme.cyan.withValues(alpha: 0.16)
-                                : AppTheme.violet.withValues(alpha: 0.2),
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: following
-                                  ? AppTheme.cyan.withValues(alpha: 0.72)
-                                  : AppTheme.violet.withValues(alpha: 0.74),
-                            ),
-                            minimumSize: const Size(88, 40),
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            visualDensity: VisualDensity.compact,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          child: Text(
-                            following ? 'Siguiendo' : 'Seguir',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w900,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 List<CommunityProfile> get _rankedSuggestedProfiles {
   final profiles = [...suggestedProfiles];
   int score(CommunityProfile profile) {
@@ -2378,16 +2206,6 @@ List<CommunityProfile> get _rankedSuggestedProfiles {
 
   profiles.sort((a, b) => score(b).compareTo(score(a)));
   return profiles;
-}
-
-String _suggestionReason(CommunityProfile profile) {
-  if (profile.online) return 'Activa ahora';
-  if (profile.city == 'Santiago') return 'Tu comunidad';
-  if (profile.fandom == 'Stay' || profile.fandom == 'ARMY') {
-    return 'Gustos parecidos';
-  }
-  if (profile.favoriteGroup.isNotEmpty) return profile.favoriteGroup;
-  return 'Amigos de amigos';
 }
 
 // ignore: unused_element
@@ -2556,6 +2374,7 @@ class _PostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return HallyuPostCard(
+      cleanFeed: true,
       post: post,
       liked: liked,
       saved: saved,

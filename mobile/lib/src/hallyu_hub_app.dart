@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui';
+import 'dart:ui' show ViewFocusEvent, ViewFocusState;
 
 import 'package:flutter/material.dart';
 
@@ -593,6 +593,8 @@ class _HallyuHubShellState extends State<HallyuHubShell>
         safetyService: widget.safetyService,
         storeProfileService: widget.storeProfileService,
         resetSignal: _tabResetSignals[0],
+        onOpenFancams: () => _selectTab(3),
+        onOpenDrops: () => _selectTab(2),
       ),
       SearchScreen(
         user: widget.user,
@@ -673,9 +675,18 @@ class _HallyuHubShellState extends State<HallyuHubShell>
               constraints: const BoxConstraints(maxWidth: 520),
               child: Column(
                 children: [
-                  _TopBar(
-                    title: titles[selectedIndex],
-                    onMessages: _openMessages,
+                  ColoredBox(
+                    color: selectedIndex == 0
+                        ? const Color(0xFF14151A)
+                        : Colors.transparent,
+                    child: _TopBar(
+                      title: titles[selectedIndex],
+                      onMessages: _openMessages,
+                      onSearch: selectedIndex == 0 ? () => _selectTab(1) : null,
+                      onNotifications: selectedIndex == 0
+                          ? _openNotifications
+                          : null,
+                    ),
                   ),
                   Expanded(
                     child: GestureDetector(
@@ -744,40 +755,20 @@ class _HallyuBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 9),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: Container(
-            height: 70,
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  AppTheme.panelRaised.withValues(alpha: 0.92),
-                  AppTheme.panel.withValues(alpha: 0.96),
-                  AppTheme.violet.withValues(alpha: 0.11),
-                ],
-              ),
-              border: Border.all(color: AppTheme.stroke.withValues(alpha: 0.9)),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.rose.withValues(alpha: 0.12),
-                  blurRadius: 26,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
+    return Material(
+      color: const Color(0xFF14151A),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 1, color: Colors.white12),
+          SizedBox(
+            height: 62,
             child: Row(
               children: [
                 for (var index = 0; index < _items.length; index++)
                   Expanded(
                     child: _HallyuBottomNavItem(
+                      key: ValueKey('bottom-nav-$index'),
                       item: _items[index],
                       active: selectedIndex == index,
                       onTap: () => onSelected(index),
@@ -786,7 +777,7 @@ class _HallyuBottomNav extends StatelessWidget {
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -806,6 +797,7 @@ class _HallyuNavItemData {
 
 class _HallyuBottomNavItem extends StatelessWidget {
   const _HallyuBottomNavItem({
+    super.key,
     required this.item,
     required this.active,
     required this.onTap,
@@ -817,91 +809,28 @@ class _HallyuBottomNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final inactiveColor = const Color(0xFFB7C0D8).withValues(alpha: 0.68);
-    final content = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Stack(
-          alignment: Alignment.center,
-          children: [
-            if (active)
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      AppTheme.rose.withValues(alpha: 0.24),
-                      AppTheme.violet.withValues(alpha: 0.2),
-                      AppTheme.cyan.withValues(alpha: 0.12),
-                    ],
-                  ),
-                ),
-              ),
-            if (active)
-              ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
-                  colors: [AppTheme.rose, AppTheme.cyan, AppTheme.violet],
-                ).createShader(bounds),
-                child: Icon(item.activeIcon, size: 22, color: Colors.white),
-              )
-            else
-              Icon(item.icon, size: 22, color: inactiveColor),
-          ],
-        ),
-        const SizedBox(height: 3),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            item.label,
-            maxLines: 1,
-            style: TextStyle(
-              color: active ? Colors.white : inactiveColor,
-              fontSize: 11,
-              fontWeight: active ? FontWeight.w900 : FontWeight.w800,
-            ),
-          ),
-        ),
-      ],
-    );
-
+    final color = active ? const Color(0xFFC397FF) : Colors.white70;
     return Semantics(
       selected: active,
       button: true,
-      label: item.label,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('bottom-nav-${item.label}'),
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              gradient: active
-                  ? LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [
-                        AppTheme.rose.withValues(alpha: 0.24),
-                        AppTheme.cyan.withValues(alpha: 0.18),
-                        AppTheme.violet.withValues(alpha: 0.22),
-                      ],
-                    )
-                  : null,
-              border: active
-                  ? Border.all(color: AppTheme.rose.withValues(alpha: 0.28))
-                  : null,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(active ? item.activeIcon : item.icon, size: 23, color: color),
+            const SizedBox(height: 4),
+            Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              ),
             ),
-            child: content,
-          ),
+          ],
         ),
       ),
     );
@@ -912,10 +841,14 @@ class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
     required this.onMessages,
+    this.onSearch,
+    this.onNotifications,
   });
 
   final String title;
   final VoidCallback onMessages;
+  final VoidCallback? onSearch;
+  final VoidCallback? onNotifications;
 
   @override
   Widget build(BuildContext context) {
@@ -951,17 +884,29 @@ class _TopBar extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              IconButton.filledTonal(
+              if (onSearch != null)
+                IconButton(
+                  onPressed: onSearch,
+                  tooltip: 'Buscar',
+                  icon: const Icon(Icons.search_rounded, color: Colors.white),
+                ),
+              if (onNotifications != null)
+                IconButton(
+                  onPressed: onNotifications,
+                  tooltip: 'Notificaciones',
+                  icon: const Icon(
+                    Icons.notifications_none_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+              IconButton(
                 key: const ValueKey('header-messages-button'),
                 onPressed: onMessages,
-                icon: const Icon(Icons.chat_bubble_outline_rounded),
-                tooltip: 'Mensajes',
-                style: IconButton.styleFrom(
-                  backgroundColor: AppTheme.panelRaised.withValues(alpha: 0.86),
-                  foregroundColor: Colors.white,
-                  side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+                icon: const Icon(
+                  Icons.chat_bubble_outline_rounded,
+                  color: Colors.white,
                 ),
+                tooltip: 'Mensajes',
               ),
             ],
           ),
